@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Có file này ở GỐC classpath thì JdbcTemplate/JdbcClient của Spring dùng SQLErrorCodeSQLExceptionTranslator (dịch theo
+  mã lỗi của từng DB). Không có file, Spring 6+ dùng SQLExceptionSubclassTranslator rồi SQLStateSQLExceptionTranslator,
+  bộ sau chỉ xét hai ký tự đầu của SQLState: 55P03 (lock_not_available, chờ khóa quá lock_timeout) thành
+  UncategorizedSQLException, và error handler Kafka không retry nó (case 1, bảng "Phân loại lỗi"; đo 2026-12-10 bằng
+  header DLT của ChannelOrderTransientFailureTests). Nguồn: JdbcAccessor.getExceptionTranslator và
+  SQLErrorCodeSQLExceptionTranslator.hasUserProvidedErrorCodesFile, spring-jdbc 7.1.0.
+
+  SQLErrorCodesFactory nạp file mặc định của Spring trước, rồi file này vào cùng registry: bean cùng id ở đây THAY hẳn
+  bean mặc định, nên phải chép đủ mọi thuộc tính. Bản dưới chép nguyên bean PostgreSQL của
+  org/springframework/jdbc/support/sql-error-codes.xml (spring-jdbc 7.1.0), không đổi gì: 55P03 đã có sẵn trong
+  cannotAcquireLockCodes. Nâng Spring thì so lại với file mặc định.
+-->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <bean id="PostgreSQL" name="Postgres" class="org.springframework.jdbc.support.SQLErrorCodes">
+        <property name="useSqlStateForTranslation">
+            <value>true</value>
+        </property>
+        <property name="badSqlGrammarCodes">
+            <value>03000,42000,42601,42602,42622,42804,42P01</value>
+        </property>
+        <property name="duplicateKeyCodes">
+            <value>21000,23505</value>
+        </property>
+        <property name="dataIntegrityViolationCodes">
+            <value>23000,23502,23503,23514</value>
+        </property>
+        <property name="dataAccessResourceFailureCodes">
+            <value>53000,53100,53200,53300</value>
+        </property>
+        <property name="cannotAcquireLockCodes">
+            <value>55P03</value>
+        </property>
+        <property name="cannotSerializeTransactionCodes">
+            <value>40001</value>
+        </property>
+        <property name="deadlockLoserCodes">
+            <value>40P01</value>
+        </property>
+    </bean>
+
+</beans>

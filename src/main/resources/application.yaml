@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: order
+
+  # Chép từ workspace (lý do từng dòng ghi ở đó). Runtime không migrate; test bật.
+  flyway:
+    enabled: false
+    validate-migration-naming: true
+    fail-on-missing-locations: true
+    postgresql:
+      transactional-lock: false
+    init-sqls:
+      - SET lock_timeout = '5s';
+      - SET ROLE order_owner;
+
+  kafka:
+    consumer:
+      # DLT theo quy ước <topic>.<group>-dlt (spec G1) → channel.orders.order-dlt.
+      group-id: order
+      # Group mới không bỏ sót event (kafka.md, N4). Mặc định của client là latest.
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # ErrorHandlingDeserializer bọc deserializer JSON: JSON hỏng thành DeserializationException đi tới error handler
+      # của container. Thiếu lớp bọc thì lỗi nổ trong poll(), error handler không biết record nào, consumer đọc lại đúng
+      # record đó mãi mãi và cả partition đứng (đã thấy khi dựng khung: hàng GB log trong vài phút).
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        # KIP-848 (kafka.md, "Consumer và rebalance").
+        group.protocol: consumer
+        # Producer (connector) tắt type header; consumer luôn đọc thành record của chính nó (ADR-0019).
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: io.github.hoangduoc0603.commercehub.order.application.port.in.ChannelOrderSynced
+        spring.json.trusted.packages: io.github.hoangduoc0603.commercehub.order.application.port.in
+    producer:
+      # Producer chỉ dùng khi có DLT. Cùng cấu hình với workspace.
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    listener:
+      observation-enabled: true
+    admin:
+      auto-create: false
+
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    hikari:
+      pool-name: order
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+management:
+  server:
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
